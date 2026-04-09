@@ -13,6 +13,7 @@ Commands:
     mempalace split <dir>                 Split concatenated mega-files into per-session files
     mempalace mine <dir>                  Mine project files (default)
     mempalace mine <dir> --mode convos    Mine conversation exports
+    mempalace update <dir>                Incremental update — sync palace with file changes
     mempalace search "query"              Find anything, exact words
     mempalace wake-up                     Show L0 + L1 wake-up context
     mempalace wake-up --wing my_app       Wake-up for a specific project
@@ -146,6 +147,26 @@ def cmd_split(args):
         split_main()
     finally:
         sys.argv = old_argv
+
+
+def cmd_update(args):
+    """Incremental update — sync palace with file changes."""
+    palace_path = os.path.expanduser(args.palace) if args.palace else MempalaceConfig().palace_path
+    include_ignored = []
+    for raw in args.include_ignored or []:
+        include_ignored.extend(part.strip() for part in raw.split(",") if part.strip())
+
+    from .miner import update
+
+    update(
+        project_dir=args.dir,
+        palace_path=palace_path,
+        wing_override=args.wing,
+        agent=args.agent,
+        dry_run=args.dry_run,
+        respect_gitignore=not args.no_gitignore,
+        include_ignored=include_ignored,
+    )
 
 
 def cmd_status(args):
@@ -419,6 +440,22 @@ def main():
         help="Extraction strategy for convos mode: 'exchange' (default) or 'general' (5 memory types)",
     )
 
+    # update
+    p_update = sub.add_parser("update", help="Incremental update — sync palace with file changes")
+    p_update.add_argument("dir", help="Project directory to update")
+    p_update.add_argument("--wing", default=None, help="Wing name (default: from config)")
+    p_update.add_argument(
+        "--no-gitignore", action="store_true", help="Don't respect .gitignore files"
+    )
+    p_update.add_argument(
+        "--include-ignored",
+        action="append",
+        default=[],
+        help="Always scan these paths even if ignored",
+    )
+    p_update.add_argument("--agent", default="mempalace", help="Your name (default: mempalace)")
+    p_update.add_argument("--dry-run", action="store_true", help="Show what would change")
+
     # search
     p_search = sub.add_parser("search", help="Find anything, exact words")
     p_search.add_argument("query", help="What to search for")
@@ -529,6 +566,7 @@ def main():
     dispatch = {
         "init": cmd_init,
         "mine": cmd_mine,
+        "update": cmd_update,
         "split": cmd_split,
         "search": cmd_search,
         "compress": cmd_compress,

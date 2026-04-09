@@ -206,3 +206,47 @@ def test_scan_project_skip_dirs_still_apply_without_override():
         assert scanned_files(project_root, respect_gitignore=False) == ["main.py"]
     finally:
         shutil.rmtree(tmpdir)
+
+
+def test_update_detects_changes():
+    """Test that update finds new, changed, and deleted files."""
+    import time
+
+    from mempalace.miner import update, get_collection
+
+    tmpdir = tempfile.mkdtemp()
+    try:
+        with open(os.path.join(tmpdir, "file1.py"), "w") as f:
+            f.write("# File 1\n" + "x = 1\n" * 20)
+        with open(os.path.join(tmpdir, "file2.py"), "w") as f:
+            f.write("# File 2\n" + "y = 2\n" * 20)
+        with open(os.path.join(tmpdir, "mempalace.yaml"), "w") as f:
+            yaml.dump({"wing": "test", "rooms": [{"name": "general", "description": "all"}]}, f)
+
+        palace = tempfile.mkdtemp()
+        mine(tmpdir, palace)
+
+        col = get_collection(palace)
+        initial_count = col.count()
+        assert initial_count > 0
+
+        # Ensure mtime changes are detectable
+        time.sleep(0.1)
+
+        # Modify file1, delete file2, add file3
+        with open(os.path.join(tmpdir, "file1.py"), "w") as f:
+            f.write("# File 1 MODIFIED\n" + "x = 999\n" * 20)
+        os.remove(os.path.join(tmpdir, "file2.py"))
+        with open(os.path.join(tmpdir, "file3.py"), "w") as f:
+            f.write("# File 3 NEW\n" + "z = 3\n" * 20)
+
+        update(tmpdir, palace)
+
+        # Verify
+        results = col.get(include=["metadatas"], limit=10000)
+        source_files = {m["source_file"] for m in results["metadatas"]}
+        assert os.path.join(tmpdir, "file2.py") not in source_files
+        assert os.path.join(tmpdir, "file3.py") in source_files
+        assert os.path.join(tmpdir, "file1.py") in source_files
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
